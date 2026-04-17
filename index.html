@@ -1,0 +1,286 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>802.1Q-in-Q Visualizer</title>
+    <style>
+        :root {
+            --primary: #0070d2;
+            --secondary: #2e3d49;
+            --ctag: #ff9f1c;
+            --stag: #2ec4b6;
+            --payload: #e71d36;
+            --bg: #f4f7f9;
+        }
+
+        body {
+            font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
+            background-color: var(--bg);
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            padding: 20px;
+            color: var(--secondary);
+        }
+
+        .container {
+            max-width: 900px;
+            width: 100%;
+            background: white;
+            padding: 30px;
+            border-radius: 12px;
+            box-shadow: 0 10px 25px rgba(0,0,0,0.1);
+        }
+
+        h1 { margin-bottom: 10px; color: var(--primary); text-align: center; }
+        p.subtitle { text-align: center; margin-bottom: 30px; color: #666; }
+
+        /* Network Diagram */
+        .network-map {
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            position: relative;
+            margin-bottom: 50px;
+            padding: 20px 0;
+        }
+
+        .node {
+            text-align: center;
+            z-index: 2;
+            width: 120px;
+        }
+
+        .node-icon {
+            width: 60px;
+            height: 60px;
+            background: var(--secondary);
+            color: white;
+            border-radius: 8px;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            margin: 0 auto 10px;
+            font-weight: bold;
+            font-size: 0.8rem;
+            transition: all 0.3s;
+        }
+
+        .node.active .node-icon {
+            background: var(--primary);
+            transform: scale(1.1);
+            box-shadow: 0 0 15px var(--primary);
+        }
+
+        .line {
+            position: absolute;
+            top: 50px;
+            left: 60px;
+            right: 60px;
+            height: 4px;
+            background: #ddd;
+            z-index: 1;
+        }
+
+        /* Frame Visualizer */
+        .frame-container {
+            border: 2px dashed #ccc;
+            padding: 20px;
+            border-radius: 10px;
+            margin-bottom: 30px;
+            min-height: 120px;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            justify-content: center;
+        }
+
+        .frame {
+            display: flex;
+            gap: 5px;
+            font-family: monospace;
+            font-weight: bold;
+            font-size: 0.9rem;
+        }
+
+        .chunk {
+            padding: 10px 15px;
+            border-radius: 4px;
+            color: white;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            transition: all 0.5s ease;
+        }
+
+        .mac { background: #555; }
+        .ctag { background: var(--ctag); border: 2px solid #d68100; }
+        .stag { background: var(--stag); border: 2px solid #1fa396; }
+        .data { background: var(--payload); }
+
+        .tag-label { font-size: 0.6rem; margin-top: 4px; opacity: 0.8; }
+
+        /* Controls */
+        .controls {
+            display: flex;
+            gap: 15px;
+            justify-content: center;
+            margin-bottom: 20px;
+        }
+
+        select, button {
+            padding: 10px 15px;
+            border-radius: 6px;
+            border: 1px solid #ccc;
+            font-size: 1rem;
+        }
+
+        button {
+            background: var(--primary);
+            color: white;
+            border: none;
+            cursor: pointer;
+            font-weight: bold;
+            transition: background 0.2s;
+        }
+
+        button:hover { background: #005bb5; }
+        button:disabled { background: #ccc; cursor: not-allowed; }
+
+        .log {
+            background: #282c34;
+            color: #abb2bf;
+            padding: 15px;
+            border-radius: 6px;
+            font-family: monospace;
+            font-size: 0.85rem;
+            height: 60px;
+            overflow-y: auto;
+        }
+
+        .highlight { color: #61afef; font-weight: bold; }
+    </style>
+</head>
+<body>
+
+<div class="container">
+    <h1>802.1Q-in-Q Packet Visualizer</h1>
+    <p class="subtitle">Simulate the "Double Tagging" process across your Matrix Switches</p>
+
+    <div class="network-map">
+        <div class="line"></div>
+        <div class="node" id="node-0">
+            <div class="node-icon">Customer<br>Switch A</div>
+        </div>
+        <div class="node" id="node-1">
+            <div class="node-icon">Matrix-04_1<br>(Ingress)</div>
+        </div>
+        <div class="node" id="node-2">
+            <div class="node-icon">Matrix-04_2<br>(Egress)</div>
+        </div>
+        <div class="node" id="node-3">
+            <div class="node-icon">Customer<br>Switch B</div>
+        </div>
+    </div>
+
+    <div class="frame-container" id="frame-display">
+        <div style="color: #999;">Select VLANs and click "Send Frame" to begin</div>
+    </div>
+
+    <div class="controls">
+        <div>
+            <label>C-VLAN:</label>
+            <select id="cvlan">
+                <option value="10">10</option>
+                <option value="50">50</option>
+                <option value="99">99</option>
+            </select>
+        </div>
+        <div>
+            <label>S-VLAN (Matrix):</label>
+            <select id="svlan">
+                <option value="220">220</option>
+                <option value="248">248</option>
+                <option value="1000">1000</option>
+            </select>
+        </div>
+        <button id="next-btn" onclick="stepSimulation()">Send Frame</button>
+        <button onclick="resetSimulation()" style="background: #666;">Reset</button>
+    </div>
+
+    <div class="log" id="status-log">
+        Waiting to start...
+    </div>
+</div>
+
+<script>
+    let step = 0;
+    const log = document.getElementById('status-log');
+    const btn = document.getElementById('next-btn');
+
+    function updateLog(msg) {
+        log.innerHTML = `> ${msg}`;
+    }
+
+    function renderFrame(hasStag, hasCtag, sVal, cVal) {
+        const display = document.getElementById('frame-display');
+        let html = '<div class="frame">';
+        html += '<div class="chunk mac">DA/SA<div class="tag-label">L2 Header</div></div>';
+        
+        if (hasStag) {
+            html += `<div class="chunk stag">S-TAG: ${sVal}<div class="tag-label">0x88A8</div></div>`;
+        }
+        
+        if (hasCtag) {
+            html += `<div class="chunk ctag">C-TAG: ${cVal}<div class="tag-label">0x8100</div></div>`;
+        }
+
+        html += '<div class="chunk data">PAYLOAD<div class="tag-label">Data</div></div>';
+        html += '</div>';
+        display.innerHTML = html;
+    }
+
+    function stepSimulation() {
+        const cvlan = document.getElementById('cvlan').value;
+        const svlan = document.getElementById('svlan').value;
+
+        // Reset highlights
+        document.querySelectorAll('.node').forEach(n => n.classList.remove('active'));
+        document.getElementById(`node-${step}`).classList.add('active');
+
+        if (step === 0) {
+            updateLog(`Customer Switch A sends a frame tagged with <span class="highlight">C-VLAN ${cvlan}</span>.`);
+            renderFrame(false, true, null, cvlan);
+            btn.innerText = "Next Step";
+            step++;
+        } 
+        else if (step === 1) {
+            updateLog(`Matrix-04_1 (dot1q-tunnel) wraps the frame in <span class="highlight">S-VLAN ${svlan}</span>.`);
+            renderFrame(true, true, svlan, cvlan);
+            step++;
+        } 
+        else if (step === 2) {
+            updateLog(`Matrix-04_2 identifies S-VLAN ${svlan}, strips it, and forwards to the customer port.`);
+            renderFrame(false, true, null, cvlan);
+            step++;
+        } 
+        else if (step === 3) {
+            updateLog(`Customer Switch B receives the original frame with <span class="highlight">C-VLAN ${cvlan}</span> intact.`);
+            btn.disabled = true;
+            step++;
+        }
+    }
+
+    function resetSimulation() {
+        step = 0;
+        btn.disabled = false;
+        btn.innerText = "Send Frame";
+        document.querySelectorAll('.node').forEach(n => n.classList.remove('active'));
+        document.getElementById('frame-display').innerHTML = '<div style="color: #999;">Select VLANs and click "Send Frame" to begin</div>';
+        updateLog("Simulation reset.");
+    }
+</script>
+
+</body>
+</html>
